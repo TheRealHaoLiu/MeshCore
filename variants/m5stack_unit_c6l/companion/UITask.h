@@ -19,6 +19,7 @@ public:
     _auto_off = 0;
     _started_at = 0;
     _version[0] = 0;
+    _disp_name[0] = 0;
   }
 
   void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
@@ -45,5 +46,6 @@ private:
   unsigned long _auto_off;
   unsigned long _started_at;
   char _version[16];
+  char _disp_name[32];   // node name with non-ASCII (emoji etc) mapped to displayable blocks
   MarqueeScroller _scroller;
 };

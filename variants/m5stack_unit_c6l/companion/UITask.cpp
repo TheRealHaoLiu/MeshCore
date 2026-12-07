@@ -82,15 +82,15 @@ void UITask::renderScreen() {
 #endif
 
   // Line 2: Node name with marquee scroll (y=10)
-  int nameW = _display->getTextWidth(_node_prefs->node_name);
+  int nameW = _display->getTextWidth(_disp_name);
   if (nameW <= w) {
     // Fits on screen, no scroll needed
     _display->setCursor(0, 10);
-    _display->print(_node_prefs->node_name);
+    _display->print(_disp_name);
   } else {
     // Marquee: draw at negative offset
     _display->setCursor(-_scroller.offset, 10);
-    _display->print(_node_prefs->node_name);
+    _display->print(_disp_name);
   }
 
   // Line 3: Frequency (y=20)
@@ -118,11 +118,12 @@ void UITask::loop() {
   }
 
   if (_display->isOn()) {
+    // The built-in font has no emoji/UTF-8 glyphs: map them to block characters
+    _display->translateUTF8ToBlocks(_disp_name, _node_prefs->node_name, sizeof(_disp_name));
+
     // Update marquee scroll
-    if (_node_prefs != NULL) {
-      _scroller.update(_display->getTextWidth(_node_prefs->node_name),
-                       _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
-    }
+    _scroller.update(_display->getTextWidth(_disp_name),
+                     _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
 
     if (millis() >= _next_refresh) {
       _display->startFrame();

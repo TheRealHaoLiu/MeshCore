@@ -17,6 +17,7 @@
 #endif
 
 static MarqueeScroller s_scroller;
+static char s_disp_name[32];   // node name with non-ASCII (emoji etc) mapped to displayable blocks
 
 void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version, const char* role_lbl) {
   _prevBtnState = HIGH;
@@ -57,13 +58,13 @@ long UITask::renderCurrScreen() {
 
     // Line 1: Node name with marquee (y=0)
     _display->setColor(UIColor::title_txt);
-    int nameW = _display->getTextWidth(_node_prefs->node_name);
+    int nameW = _display->getTextWidth(s_disp_name);
     if (nameW <= w) {
       _display->setCursor(0, 0);
-      _display->print(_node_prefs->node_name);
+      _display->print(s_disp_name);
     } else {
       _display->setCursor(-s_scroller.offset, 0);
-      _display->print(_node_prefs->node_name);
+      _display->print(s_disp_name);
     }
 
     // Line 2: Frequency (y=12)
@@ -98,8 +99,11 @@ void UITask::loop() {
   }
 
   if (_display->isOn() && _node_prefs != NULL) {
+    // The built-in font has no emoji/UTF-8 glyphs: map them to block characters
+    _display->translateUTF8ToBlocks(s_disp_name, _node_prefs->node_name, sizeof(s_disp_name));
+
     // Update marquee scroll
-    s_scroller.update(_display->getTextWidth(_node_prefs->node_name),
+    s_scroller.update(_display->getTextWidth(s_disp_name),
                       _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
   }
 
