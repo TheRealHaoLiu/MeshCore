@@ -7,6 +7,17 @@
   static bool spi_initialized = true;  // Assume ready if no custom SPI
 #endif
 
+// Color scheme (monochrome OLED)
+ColorVal UIColor::window_bkg = SSD1306_BLACK;
+ColorVal UIColor::title_bkg = SSD1306_BLACK;
+ColorVal UIColor::title_txt = SSD1306_WHITE;
+ColorVal UIColor::primary_txt = SSD1306_WHITE;
+ColorVal UIColor::secondary_txt = SSD1306_WHITE;
+ColorVal UIColor::warning_txt = SSD1306_WHITE;
+ColorVal UIColor::popup_bkg = SSD1306_BLACK;
+ColorVal UIColor::popup_txt = SSD1306_WHITE;
+ColorVal UIColor::corp_blue = SSD1306_WHITE;
+
 bool SSD1306SPIDisplay::begin() {
   // Defer actual initialization - SPI may not be ready yet
   // Real init happens in lazyInit() on first use (after radio_init)
@@ -67,7 +78,7 @@ void SSD1306SPIDisplay::clear() {
   display.display();
 }
 
-void SSD1306SPIDisplay::startFrame(Color bkg) {
+void SSD1306SPIDisplay::startFrame(ColorVal bkg) {
   if (!lazyInit()) return;
   display.clearDisplay();  // TODO: apply 'bkg'
   _color = SSD1306_WHITE;
@@ -82,7 +93,7 @@ void SSD1306SPIDisplay::setTextSize(int sz) {
   display.setTextSize(sz);
 }
 
-void SSD1306SPIDisplay::setColor(Color c) {
+void SSD1306SPIDisplay::setColor(ColorVal c) {
   _color = (c != 0) ? SSD1306_WHITE : SSD1306_BLACK;
   display.setTextColor(_color);
 }

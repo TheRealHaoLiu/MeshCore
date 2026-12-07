@@ -1,39 +1,53 @@
 #include "UITask.h"
 #include <target.h>
-#include "../../examples/companion_radio/MyMesh.h"
 
-#define AUTO_OFF_MILLIS    30000  // 30 seconds
-#define BOOT_SCREEN_MILLIS 4000  // 4 seconds
-#define SCROLL_SPEED_MS    150   // pixels per tick
-#define SCROLL_PAUSE_MS    2000  // pause at start/end
+#define DISPLAY_AUTO_OFF_MILLIS  30000  // 30 seconds
+#define BOOT_SCREEN_MILLIS       4000   // 4 seconds
+#define SCROLL_SPEED_MS          150    // pixels per tick
+#define SCROLL_PAUSE_MS          2000   // pause at start/end
 
-void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+#ifdef DISPLAY_CLASS
+  UITask ui_task(&board);
+#endif
+
+void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
   _display = display;
   _node_prefs = node_prefs;
-  _need_refresh = true;
+  _interfaceManager = serial;
+  _ble_pin = ble_pin;
   _msgcount = 0;
   _next_refresh = 0;
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _started_at = millis();
+  _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
   _scroller.reset();
 
-  Serial.println("UITask: begin()");
+  // strip off dash and commit hash, e.g: v1.2.3-abcdef -> v1.2.3
+  strncpy(_version, ver, sizeof(_version) - 1);
+  _version[sizeof(_version) - 1] = '\0';
+  char* dash = strchr(_version, '-');
+  if (dash) *dash = '\0';
+
   if (_display != NULL) {
-    Serial.println("UITask: calling turnOn()");
     _display->turnOn();
-    Serial.print("UITask: isOn() = ");
-    Serial.println(_display->isOn());
-  } else {
-    Serial.println("UITask: display is NULL");
   }
 }
 
-void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount) {
-  _msgcount = msgcount;
-  _need_refresh = true;
+void UITask::wakeDisplay() {
   if (_display != NULL && !_display->isOn()) {
     _display->turnOn();
-    _auto_off = millis() + AUTO_OFF_MILLIS;
+    _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
   }
+}
+
+void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
+  // only wake for text messages, not cli data
+  if (!(txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)) return;
+  wakeDisplay();
+}
+
+void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
+  wakeDisplay();
 }
 
 void UITask::renderScreen() {
@@ -42,24 +56,23 @@ void UITask::renderScreen() {
   int w = _display->width();
   char tmp[32];
 
-  if (millis() < BOOT_SCREEN_MILLIS) {
+  _display->setColor(UIColor::primary_txt);
+  _display->setTextSize(1);
+
+  if (millis() < _started_at + BOOT_SCREEN_MILLIS) {
     // Boot screen
-    _display->setTextSize(1);
     _display->drawTextCentered(w / 2, 3, "MeshCore");
-    _display->drawTextCentered(w / 2, 20, FIRMWARE_VERSION);
+    _display->drawTextCentered(w / 2, 20, _version);
     _display->drawTextCentered(w / 2, 34, "Companion");
     return;
   }
 
-  _display->setTextSize(1);
-
   // Line 1: status (y=0)
 #ifdef BLE_PIN_CODE
-  uint32_t pin = the_mesh.getBLEPin();
-  if (_connected) {
+  if (hasConnection()) {
     _display->drawTextCentered(w / 2, 0, "Connected");
-  } else if (pin != 0) {
-    sprintf(tmp, "PIN:%06d", pin);
+  } else if (_ble_pin != 0) {
+    sprintf(tmp, "PIN:%06d", (int)_ble_pin);
     _display->drawTextCentered(w / 2, 0, tmp);
   } else {
     _display->drawTextCentered(w / 2, 0, "Ready");
@@ -96,13 +109,12 @@ void UITask::renderScreen() {
 void UITask::loop() {
   if (_display == NULL) return;
 
-  // Check button press to wake display
+  // Check button press to wake display (button is on the I2C expander)
   if (board.isButtonPressed()) {
     if (!_display->isOn()) {
       _display->turnOn();
-      _need_refresh = true;
     }
-    _auto_off = millis() + AUTO_OFF_MILLIS;
+    _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
   }
 
   if (_display->isOn()) {

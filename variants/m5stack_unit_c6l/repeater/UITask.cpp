@@ -1,42 +1,47 @@
-// C6L-specific repeater UITask for 64x48 SSD1306 display
-// Replaces examples/simple_repeater/UITask.cpp via build_src_filter
+// C6L-specific server (repeater) UITask for 64x48 SSD1306 display.
+// Implements the class declared in src/helpers/ui/server/UITask.h,
+// replacing src/helpers/ui/server/UITask.cpp via build_src_filter.
 
-#include "../../../examples/simple_repeater/UITask.h"
+#include <UITask.h>   // src/helpers/ui/server/UITask.h (via -I)
+#include <target.h>
 #include <Arduino.h>
 #include <helpers/CommonCLI.h>
-#include <helpers/ui/DisplayDriver.h>
-#include <M5StackUnitC6LBoard.h>
 
-extern M5StackUnitC6LBoard board;
+#define DISPLAY_AUTO_OFF_MILLIS  20000  // 20 seconds
+#define BOOT_SCREEN_MILLIS       4000   // 4 seconds
+#define SCROLL_SPEED_MS          150
+#define SCROLL_PAUSE_MS          2000
 
-#define AUTO_OFF_MILLIS      20000  // 20 seconds
-#define BOOT_SCREEN_MILLIS   4000   // 4 seconds
-#define SCROLL_SPEED_MS      150
-#define SCROLL_PAUSE_MS      2000
+#ifdef DISPLAY_CLASS
+  UITask ui_task(&board, &display);
+#endif
 
 static MarqueeScroller s_scroller;
 
-void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
+void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version, const char* role_lbl) {
   _prevBtnState = HIGH;
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
+  _started_at = millis();
   _node_prefs = node_prefs;
+  _role_label = role_lbl;
   s_scroller.reset();
   _display->turnOn();
 
+  // strip off dash and commit hash, e.g: v1.2.3-abcdef -> v1.2.3
   char version[16];
   strncpy(version, firmware_version, sizeof(version) - 1);
   version[sizeof(version) - 1] = '\0';
   char *dash = strchr(version, '-');
   if (dash) *dash = '\0';
-  sprintf(_version_info, "%s (%s)", version, build_date);
+  snprintf(_version_info, sizeof(_version_info), "%s (%s)", version, build_date);
 }
 
-void UITask::renderCurrScreen() {
+long UITask::renderCurrScreen() {
   char tmp[80];
   int w = _display->width();
 
-  if (millis() < BOOT_SCREEN_MILLIS) {
-    _display->setColor(DisplayDriver::LIGHT);
+  if (millis() < _started_at + BOOT_SCREEN_MILLIS) {
+    _display->setColor(UIColor::primary_txt);
     _display->setTextSize(1);
     _display->drawTextCentered(w / 2, 3, "MeshCore");
 
@@ -51,7 +56,7 @@ void UITask::renderCurrScreen() {
     _display->setTextSize(1);
 
     // Line 1: Node name with marquee (y=0)
-    _display->setColor(DisplayDriver::GREEN);
+    _display->setColor(UIColor::title_txt);
     int nameW = _display->getTextWidth(_node_prefs->node_name);
     if (nameW <= w) {
       _display->setCursor(0, 0);
@@ -62,7 +67,7 @@ void UITask::renderCurrScreen() {
     }
 
     // Line 2: Frequency (y=12)
-    _display->setColor(DisplayDriver::YELLOW);
+    _display->setColor(UIColor::secondary_txt);
     sprintf(tmp, "%.3f", _node_prefs->freq);
     _display->setCursor(0, 12);
     _display->print(tmp);
@@ -77,6 +82,7 @@ void UITask::renderCurrScreen() {
     _display->setCursor(0, 36);
     _display->print(tmp);
   }
+  return 200;   // fast refresh for smooth marquee scroll
 }
 
 void UITask::loop() {
@@ -86,26 +92,16 @@ void UITask::loop() {
       if (!_display->isOn()) {
         _display->turnOn();
       }
-      _auto_off = millis() + AUTO_OFF_MILLIS;
+      _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
     }
     _next_read = millis() + 200;
   }
 
-  if (_display->isOn()) {
+  if (_display->isOn() && _node_prefs != NULL) {
     // Update marquee scroll
-    if (_node_prefs != NULL) {
-      s_scroller.update(_display->getTextWidth(_node_prefs->node_name),
-                        _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
-    }
-
-    if (millis() >= _next_refresh) {
-      _display->startFrame();
-      renderCurrScreen();
-      _display->endFrame();
-      _next_refresh = millis() + 200;
-    }
-    if (millis() > _auto_off) {
-      _display->turnOff();
-    }
+    s_scroller.update(_display->getTextWidth(_node_prefs->node_name),
+                      _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
   }
+
+  BaseUITask::loop();   // renders the frame and handles auto-off
 }
