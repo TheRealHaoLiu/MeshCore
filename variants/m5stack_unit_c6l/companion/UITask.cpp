@@ -5,6 +5,13 @@
   #include <WiFi.h>
 #endif
 
+#if defined(BLE_PIN_CODE) && defined(ENABLE_WIFI_INTERFACE)
+  // Combined build: line 1 shows Wi-Fi, line 2 shows Bluetooth on its own
+  #include <helpers/esp32/SerialBLEInterface.h>
+  extern SerialBLEInterface bluetooth_interface;   // defined in examples/companion_radio/main.cpp
+  #define SHOW_BLE_LINE
+#endif
+
 #define DISPLAY_AUTO_OFF_MILLIS  30000  // 30 seconds
 #define BOOT_SCREEN_MILLIS       4000   // 4 seconds
 #define SCROLL_SPEED_MS          50     // ms per pixel
@@ -93,7 +100,7 @@ void UITask::renderScreen() {
   }
 
   // Line 1: status (y=0)
-#ifdef BLE_PIN_CODE
+#if defined(BLE_PIN_CODE) && !defined(SHOW_BLE_LINE)
   if (hasConnection()) {
     _display->drawTextCentered(w / 2, 0, "Connected");
   } else if (_ble_pin != 0) {
@@ -114,27 +121,42 @@ void UITask::renderScreen() {
   _display->drawTextCentered(w / 2, 0, "USB Ready");
 #endif
 
-  // Line 2: Node name with marquee scroll (y=10)
+#ifdef SHOW_BLE_LINE
+  // Line 2: Bluetooth (y=10): the pairing PIN until a phone connects
+  if (bluetooth_interface.isConnected()) {
+    _display->drawTextCentered(w / 2, 10, "BLE on");
+  } else if (_ble_pin != 0) {
+    sprintf(tmp, "PIN:%06d", (int)_ble_pin);
+    _display->drawTextCentered(w / 2, 10, tmp);
+  } else {
+    _display->drawTextCentered(w / 2, 10, "BLE ready");
+  }
+  const int y0 = 10;   // the lines below move down one row
+#else
+  const int y0 = 0;
+#endif
+
+  // Next line: Node name with marquee scroll (y=10, or 20 with the BLE line)
   int nameW = _display->getTextWidth(_disp_name);
   if (nameW <= w) {
     // Fits on screen, no scroll needed
-    _display->setCursor(0, 10);
+    _display->setCursor(0, 10 + y0);
     _display->print(_disp_name);
   } else {
     // Marquee: draw at negative offset
-    _display->setCursor(-_scroller.offset, 10);
+    _display->setCursor(-_scroller.offset, 10 + y0);
     _display->print(_disp_name);
   }
 
-  // Line 3: Frequency (y=20)
+  // Frequency (y=20, or 30)
   sprintf(tmp, "%.3f", _node_prefs->freq);
-  _display->setCursor(0, 20);
+  _display->setCursor(0, 20 + y0);
   _display->print(tmp);
 
-  // Line 4: Unread messages (y=30)
+  // Unread messages (y=30, or 40)
   if (_msgcount > 0) {
     sprintf(tmp, "%d unread", _msgcount);
-    _display->setCursor(0, 30);
+    _display->setCursor(0, 30 + y0);
     _display->print(tmp);
   }
 }
