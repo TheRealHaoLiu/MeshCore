@@ -9,6 +9,11 @@
 #include <helpers/ui/AbstractUITask.h>
 #include <helpers/CompanionNodePrefs.h>
 
+#if defined(BLE_PIN_CODE) && defined(ENABLE_WIFI_INTERFACE) && defined(ENABLE_USB_INTERFACE)
+  // Combined build: one status line per link (USB, BLE, Wi-Fi), all drawn the same way
+  #define UI_LINK_LINES
+#endif
+
 // Minimal UITask for 64x48 display - just shows PIN and basic status
 class UITask : public AbstractUITask {
 public:
@@ -22,6 +27,10 @@ public:
     _disp_name[0] = 0;
 #ifdef ENABLE_WIFI_INTERFACE
     _status_text[0] = 0;
+#endif
+#ifdef UI_LINK_LINES
+    _usb_text[0] = 0;
+    _ble_text[0] = 0;
 #endif
   }
 
@@ -55,5 +64,13 @@ private:
   void updateWifiStatus();
   char _status_text[24];   // "USB Ready", "WiFi..." or "WiFi <ip>"
   MarqueeScroller _status_scroller;
+#endif
+#ifdef UI_LINK_LINES
+  void updateLinkStatus();
+  void drawLine(int y, const char* text, const MarqueeScroller& scroller);
+  char _usb_text[12];      // "USB on" / "USB off"
+  char _ble_text[20];      // "BLE on" / "BLE PIN 123456" / "BLE ready"
+  MarqueeScroller _usb_scroller;
+  MarqueeScroller _ble_scroller;
 #endif
 };

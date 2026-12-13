@@ -5,11 +5,9 @@
   #include <WiFi.h>
 #endif
 
-#if defined(BLE_PIN_CODE) && defined(ENABLE_WIFI_INTERFACE)
-  // Combined build: line 1 shows Wi-Fi, line 2 shows Bluetooth on its own
+#ifdef UI_LINK_LINES
   #include <helpers/esp32/SerialBLEInterface.h>
   extern SerialBLEInterface bluetooth_interface;   // defined in examples/companion_radio/main.cpp
-  #define SHOW_BLE_LINE
 #endif
 
 #define DISPLAY_AUTO_OFF_MILLIS  30000  // 30 seconds
@@ -72,13 +70,43 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
 // Joined: "WiFi <ip>".
 void UITask::updateWifiStatus() {
   if (!_node_prefs->wifi_enabled || _node_prefs->getWifiSSID()[0] == 0) {
+#ifdef UI_LINK_LINES
+    strcpy(_status_text, "WiFi off");
+#else
     strcpy(_status_text, "USB Ready");
+#endif
   } else if (WiFi.status() == WL_CONNECTED) {
     IPAddress ip = WiFi.localIP();
     snprintf(_status_text, sizeof(_status_text), "WiFi %u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
   } else {
     strcpy(_status_text, "WiFi...");
   }
+}
+#endif
+
+#ifdef UI_LINK_LINES
+// USB: "on" while a computer has enumerated the port (a charger alone reads "off").
+// BLE: "on" while a phone is connected, else the pairing PIN.
+void UITask::updateLinkStatus() {
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  strcpy(_usb_text, HWCDC::isPlugged() ? "USB on" : "USB off");
+#else
+  strcpy(_usb_text, "USB");
+#endif
+  if (bluetooth_interface.isConnected()) {
+    strcpy(_ble_text, "BLE on");
+  } else if (_ble_pin != 0) {
+    snprintf(_ble_text, sizeof(_ble_text), "BLE PIN %06d", (int)_ble_pin);
+  } else {
+    strcpy(_ble_text, "BLE ready");
+  }
+}
+
+// Every text line: left-aligned when it fits, otherwise a marquee (same as the node name)
+void UITask::drawLine(int y, const char* text, const MarqueeScroller& scroller) {
+  int x = (_display->getTextWidth(text) <= _display->width()) ? 0 : -scroller.offset;
+  _display->setCursor(x, y);
+  _display->print(text);
 }
 #endif
 
@@ -99,8 +127,26 @@ void UITask::renderScreen() {
     return;
   }
 
+#ifdef UI_LINK_LINES
+  drawLine(0,  _usb_text,    _usb_scroller);
+  drawLine(10, _ble_text,    _ble_scroller);
+  drawLine(20, _status_text, _status_scroller);
+  drawLine(30, _disp_name,   _scroller);
+  // Last line: frequency on the left, unread count on the right
+  sprintf(tmp, "%.3f", _node_prefs->freq);
+  _display->setCursor(0, 40);
+  _display->print(tmp);
+  if (_msgcount > 0) {
+    if (_msgcount > 99) strcpy(tmp, "99+");
+    else sprintf(tmp, "%d", _msgcount);
+    _display->setCursor(w - _display->getTextWidth(tmp), 40);
+    _display->print(tmp);
+  }
+  return;
+#endif
+
   // Line 1: status (y=0)
-#if defined(BLE_PIN_CODE) && !defined(SHOW_BLE_LINE)
+#ifdef BLE_PIN_CODE
   if (hasConnection()) {
     _display->drawTextCentered(w / 2, 0, "Connected");
   } else if (_ble_pin != 0) {
@@ -121,42 +167,27 @@ void UITask::renderScreen() {
   _display->drawTextCentered(w / 2, 0, "USB Ready");
 #endif
 
-#ifdef SHOW_BLE_LINE
-  // Line 2: Bluetooth (y=10): the pairing PIN until a phone connects
-  if (bluetooth_interface.isConnected()) {
-    _display->drawTextCentered(w / 2, 10, "BLE on");
-  } else if (_ble_pin != 0) {
-    sprintf(tmp, "PIN:%06d", (int)_ble_pin);
-    _display->drawTextCentered(w / 2, 10, tmp);
-  } else {
-    _display->drawTextCentered(w / 2, 10, "BLE ready");
-  }
-  const int y0 = 10;   // the lines below move down one row
-#else
-  const int y0 = 0;
-#endif
-
-  // Next line: Node name with marquee scroll (y=10, or 20 with the BLE line)
+  // Line 2: Node name with marquee scroll (y=10)
   int nameW = _display->getTextWidth(_disp_name);
   if (nameW <= w) {
     // Fits on screen, no scroll needed
-    _display->setCursor(0, 10 + y0);
+    _display->setCursor(0, 10);
     _display->print(_disp_name);
   } else {
     // Marquee: draw at negative offset
-    _display->setCursor(-_scroller.offset, 10 + y0);
+    _display->setCursor(-_scroller.offset, 10);
     _display->print(_disp_name);
   }
 
-  // Frequency (y=20, or 30)
+  // Line 3: Frequency (y=20)
   sprintf(tmp, "%.3f", _node_prefs->freq);
-  _display->setCursor(0, 20 + y0);
+  _display->setCursor(0, 20);
   _display->print(tmp);
 
-  // Unread messages (y=30, or 40)
+  // Line 4: Unread messages (y=30)
   if (_msgcount > 0) {
     sprintf(tmp, "%d unread", _msgcount);
-    _display->setCursor(0, 30 + y0);
+    _display->setCursor(0, 30);
     _display->print(tmp);
   }
 }
@@ -183,6 +214,13 @@ void UITask::loop() {
     updateWifiStatus();
     scrolling |= _status_scroller.update(_display->getTextWidth(_status_text),
                                          _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
+#endif
+#ifdef UI_LINK_LINES
+    updateLinkStatus();
+    scrolling |= _usb_scroller.update(_display->getTextWidth(_usb_text),
+                                      _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
+    scrolling |= _ble_scroller.update(_display->getTextWidth(_ble_text),
+                                      _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
 #endif
 
     if (millis() >= _next_refresh) {
