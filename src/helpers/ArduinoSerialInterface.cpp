@@ -14,6 +14,7 @@ void ArduinoSerialInterface::enable() {
 }
 void ArduinoSerialInterface::disable() {
   _isEnabled = false;
+  _clientSeen = false;
 }
 
 bool ArduinoSerialInterface::isConnected() const { 
@@ -68,6 +69,7 @@ size_t ArduinoSerialInterface::checkRecvFrame(uint8_t dest[]) {
           if (_frame_len > MAX_FRAME_SIZE) _frame_len = MAX_FRAME_SIZE;    // truncate
           memcpy(dest, rx_buf, _frame_len);
           _state = RECV_STATE_IDLE;  // reset state, for next frame
+          _clientSeen = true;
           return _frame_len;
         }
     }

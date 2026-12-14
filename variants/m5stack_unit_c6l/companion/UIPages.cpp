@@ -12,7 +12,10 @@
 #include <helpers/ui/emoji/UnifontEmoji.h>
 #include <helpers/esp32/SerialBLEInterface.h>
 
-extern SerialBLEInterface bluetooth_interface;   // defined in examples/companion_radio/main.cpp
+#include <helpers/ArduinoSerialInterface.h>
+
+extern SerialBLEInterface bluetooth_interface;     // both defined in examples/companion_radio/main.cpp
+extern ArduinoSerialInterface usb_serial_interface;
 
 #define BOOT_SCREEN_MILLIS   4000
 #define SCROLL_SPEED_MS      50      // ms per pixel
@@ -95,6 +98,17 @@ int UITask::scrollX(int textW) const {
 }
 
 // ---- state ----
+
+// "Connected" for USB = a companion app has sent a frame since USB was switched on (or since the
+// cable went in). Nothing can see the app closing the port again, so it stays until USB is
+// switched off or unplugged.
+static uint8_t usbState(MultiSerialInterface* m) {
+  if (!m->isInterfaceEnabled(InterfaceType::USB)) return LINK_OFF;
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  if (!HWCDC::isPlugged()) usb_serial_interface.clearClientSeen();   // no computer on the cable
+#endif
+  return usb_serial_interface.clientSeen() ? LINK_CONNECTED : LINK_ON;
+}
 
 static uint8_t bleState(MultiSerialInterface* m) {
   if (!m->isInterfaceEnabled(InterfaceType::Bluetooth)) return LINK_OFF;
@@ -209,8 +223,7 @@ void UITask::renderHome() {
   int w = _display->width();
   char tmp[12];
 
-  uint8_t usb = _interfaceManager->isInterfaceEnabled(InterfaceType::USB) ? LINK_ON : LINK_OFF;
-  badge(0,  'U', usb);
+  badge(0,  'U', usbState(_interfaceManager));
   badge(12, 'B', bleState(_interfaceManager));
   badge(24, 'W', wifiState(_node_prefs));
 
@@ -277,8 +290,8 @@ void UITask::renderScreen() {
       break;
     }
     case PAGE_USB: {
-      bool on = _interfaceManager->isInterfaceEnabled(InterfaceType::USB);
-      renderLink("USB", on ? "Enabled" : "Disabled", NULL, on ? "Hold = off" : "Hold = on");
+      uint8_t st = usbState(_interfaceManager);
+      renderLink("USB", stateWord(st), NULL, st == LINK_OFF ? "Hold = on" : "Hold = off");
       break;
     }
     case PAGE_SCREEN:
