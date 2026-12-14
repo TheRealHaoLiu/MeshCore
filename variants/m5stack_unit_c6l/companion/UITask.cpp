@@ -25,8 +25,12 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _msgcount = 0;
   _next_refresh = 0;
   _started_at = millis();
-  _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
+  _auto_off = millis() + autoOffMillis();
   _scroller.reset();
+#ifdef UI_PAGES
+  _mesh = mesh;
+  _idle_since = millis();
+#endif
 #ifdef ENABLE_WIFI_INTERFACE
   _status_scroller.reset();
   updateWifiStatus();
@@ -46,8 +50,17 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 void UITask::wakeDisplay() {
   if (_display != NULL && !_display->isOn()) {
     _display->turnOn();
-    _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
+    _auto_off = millis() + autoOffMillis();
   }
+}
+
+// How long the screen stays on. The paged UI follows the ui.auto_off_delay setting.
+unsigned long UITask::autoOffMillis() const {
+#ifdef UI_PAGES
+  return (unsigned long)_node_prefs->ui_auto_off_delay * 1000;   // 0 = stays on
+#else
+  return DISPLAY_AUTO_OFF_MILLIS;
+#endif
 }
 
 void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
@@ -75,6 +88,7 @@ void UITask::updateWifiStatus() {
 }
 #endif
 
+#ifndef UI_PAGES   // the paged UI (UIPages.cpp) has its own renderScreen() and loop()
 void UITask::renderScreen() {
   if (_display == NULL) return;
 
@@ -175,3 +189,4 @@ void UITask::loop() {
     }
   }
 }
+#endif
