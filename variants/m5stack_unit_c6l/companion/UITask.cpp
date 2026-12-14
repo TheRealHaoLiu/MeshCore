@@ -6,6 +6,7 @@
 #endif
 
 #ifdef UI_LINK_LINES
+  #include <helpers/ui/emoji/UnifontEmoji.h>
   #include <helpers/esp32/SerialBLEInterface.h>
   extern SerialBLEInterface bluetooth_interface;   // defined in examples/companion_radio/main.cpp
 #endif
@@ -102,11 +103,12 @@ void UITask::updateLinkStatus() {
   }
 }
 
-// Every text line: left-aligned when it fits, otherwise a marquee (same as the node name)
-void UITask::drawLine(int y, const char* text, const MarqueeScroller& scroller) {
-  int x = (_display->getTextWidth(text) <= _display->width()) ? 0 : -scroller.offset;
-  _display->setCursor(x, y);
-  _display->print(text);
+// One marquee drives every line, sized to the widest: all long lines start, move and jump back
+// together; a shorter one stops at its own end and waits. Lines that fit stay left-aligned.
+int UITask::scrollX(int textW) {
+  int over = textW - _display->width();
+  if (over <= 0) return 0;
+  return -(_scroller.offset < over ? _scroller.offset : over);
 }
 #endif
 
@@ -128,10 +130,15 @@ void UITask::renderScreen() {
   }
 
 #ifdef UI_LINK_LINES
-  drawLine(0,  _usb_text,    _usb_scroller);
-  drawLine(10, _ble_text,    _ble_scroller);
-  drawLine(20, _status_text, _status_scroller);
-  drawLine(30, _disp_name,   _scroller);
+  // 8 px rows for the links, a 16 px row for the name so its emoji draw full size
+  _display->setCursor(scrollX(_display->getTextWidth(_usb_text)), 0);
+  _display->print(_usb_text);
+  _display->setCursor(scrollX(_display->getTextWidth(_ble_text)), 8);
+  _display->print(_ble_text);
+  _display->setCursor(scrollX(_display->getTextWidth(_status_text)), 16);
+  _display->print(_status_text);
+  const char* name = _node_prefs->node_name;
+  drawEmojiText(_display, scrollX(drawEmojiText(_display, 0, 24, name, false)), 24, name);
   // Last line: frequency on the left, unread count on the right
   sprintf(tmp, "%.3f", _node_prefs->freq);
   _display->setCursor(0, 40);
@@ -204,6 +211,18 @@ void UITask::loop() {
   }
 
   if (_display->isOn()) {
+#ifdef UI_LINK_LINES
+    updateWifiStatus();
+    updateLinkStatus();
+    // One shared marquee, sized to the widest line
+    int widest = drawEmojiText(_display, 0, 24, _node_prefs->node_name, false);
+    const char* lines[] = { _usb_text, _ble_text, _status_text };
+    for (const char* t : lines) {
+      int tw = _display->getTextWidth(t);
+      if (tw > widest) widest = tw;
+    }
+    bool scrolling = _scroller.update(widest, _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
+#else
     // The built-in font has no emoji/UTF-8 glyphs: map them to block characters
     _display->translateUTF8ToBlocks(_disp_name, _node_prefs->node_name, sizeof(_disp_name));
 
@@ -215,12 +234,6 @@ void UITask::loop() {
     scrolling |= _status_scroller.update(_display->getTextWidth(_status_text),
                                          _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
 #endif
-#ifdef UI_LINK_LINES
-    updateLinkStatus();
-    scrolling |= _usb_scroller.update(_display->getTextWidth(_usb_text),
-                                      _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
-    scrolling |= _ble_scroller.update(_display->getTextWidth(_ble_text),
-                                      _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
 #endif
 
     if (millis() >= _next_refresh) {

@@ -67,10 +67,8 @@ private:
 #endif
 #ifdef UI_LINK_LINES
   void updateLinkStatus();
-  void drawLine(int y, const char* text, const MarqueeScroller& scroller);
+  int scrollX(int textW);   // x for a line of this width under the shared marquee
   char _usb_text[12];      // "USB on" / "USB off"
   char _ble_text[20];      // "BLE on" / "BLE PIN 123456" / "BLE ready"
-  MarqueeScroller _usb_scroller;
-  MarqueeScroller _ble_scroller;
 #endif
 };
