@@ -5,6 +5,7 @@
 
 class ArduinoSerialInterface : public BaseSerialInterface {
   bool _isEnabled;
+  bool _clientSeen = false;   // a complete frame has arrived since enable() / clearClientSeen()
   uint8_t _state;
   uint16_t _frame_len;
   uint16_t rx_len;
@@ -12,7 +13,7 @@ class ArduinoSerialInterface : public BaseSerialInterface {
   uint8_t rx_buf[MAX_FRAME_SIZE];
 
 public:
-  ArduinoSerialInterface() { _isEnabled = false; _state = 0; }
+  ArduinoSerialInterface() { _isEnabled = false; _state = 0; _serial = NULL; }
 
   void begin(Stream& serial) { 
     _serial = &serial; 
@@ -27,6 +28,10 @@ public:
   bool isEnabled() const override { return _isEnabled; }
 
   bool isConnected() const override;
+
+  // For a UI: has a companion app talked on this port? (isConnected() cannot know and says yes.)
+  bool clientSeen() const { return _clientSeen; }
+  void clearClientSeen() { _clientSeen = false; }
 
   bool isWriteBusy() const override;
   size_t writeFrame(const uint8_t src[], size_t len) override;
