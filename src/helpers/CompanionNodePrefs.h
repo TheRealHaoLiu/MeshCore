@@ -32,6 +32,8 @@ public:
   float direct_tx_delay_factor = 0;
   uint32_t ble_pin = 0;
   char ble_name[32] = {0};
+  uint8_t ble_enabled = 1;   // 0 = Bluetooth switched off from the on-device UI
+  uint8_t usb_enabled = 1;   // 0 = USB companion switched off from the on-device UI
   uint8_t  advert_loc_policy = 0;
   uint8_t  buzzer_quiet = 0;
   uint8_t  vibe_quiet = 0;
@@ -226,6 +228,8 @@ private:
       def("defs_key", (void *) _parent->default_scope_key, sizeof(_parent->default_scope_key));
       def("pin", _parent->ble_pin);
       def("ble_name", _parent->ble_name, sizeof(_parent->ble_name));
+      def("ble_en", _parent->ble_enabled);
+      def("usb_en", _parent->usb_enabled);
       def("buzz_q", _parent->buzzer_quiet);
       def("vibe_q", _parent->vibe_quiet);
       def("auto_add", _parent->autoadd_config);    // bitmask for auto-add contacts config

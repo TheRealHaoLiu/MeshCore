@@ -5,12 +5,6 @@
   #include <WiFi.h>
 #endif
 
-#ifdef UI_LINK_LINES
-  #include <helpers/ui/emoji/UnifontEmoji.h>
-  #include <helpers/esp32/SerialBLEInterface.h>
-  extern SerialBLEInterface bluetooth_interface;   // defined in examples/companion_radio/main.cpp
-#endif
-
 #define DISPLAY_AUTO_OFF_MILLIS  30000  // 30 seconds
 #define BOOT_SCREEN_MILLIS       4000   // 4 seconds
 #define SCROLL_SPEED_MS          50     // ms per pixel
@@ -31,8 +25,12 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _msgcount = 0;
   _next_refresh = 0;
   _started_at = millis();
-  _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
+  _auto_off = millis() + autoOffMillis();
   _scroller.reset();
+#ifdef UI_PAGES
+  _mesh = mesh;
+  _idle_since = millis();
+#endif
 #ifdef ENABLE_WIFI_INTERFACE
   _status_scroller.reset();
   updateWifiStatus();
@@ -52,8 +50,17 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 void UITask::wakeDisplay() {
   if (_display != NULL && !_display->isOn()) {
     _display->turnOn();
-    _auto_off = millis() + DISPLAY_AUTO_OFF_MILLIS;
+    _auto_off = millis() + autoOffMillis();
   }
+}
+
+// How long the screen stays on. The paged UI follows the ui.auto_off_delay setting.
+unsigned long UITask::autoOffMillis() const {
+#ifdef UI_PAGES
+  return (unsigned long)_node_prefs->ui_auto_off_delay * 1000;   // 0 = stays on
+#else
+  return DISPLAY_AUTO_OFF_MILLIS;
+#endif
 }
 
 void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) {
@@ -71,11 +78,7 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
 // Joined: "WiFi <ip>".
 void UITask::updateWifiStatus() {
   if (!_node_prefs->wifi_enabled || _node_prefs->getWifiSSID()[0] == 0) {
-#ifdef UI_LINK_LINES
-    strcpy(_status_text, "WiFi off");
-#else
     strcpy(_status_text, "USB Ready");
-#endif
   } else if (WiFi.status() == WL_CONNECTED) {
     IPAddress ip = WiFi.localIP();
     snprintf(_status_text, sizeof(_status_text), "WiFi %u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
@@ -85,33 +88,7 @@ void UITask::updateWifiStatus() {
 }
 #endif
 
-#ifdef UI_LINK_LINES
-// USB: "on" while a computer has enumerated the port (a charger alone reads "off").
-// BLE: "on" while a phone is connected, else the pairing PIN.
-void UITask::updateLinkStatus() {
-#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
-  strcpy(_usb_text, HWCDC::isPlugged() ? "USB on" : "USB off");
-#else
-  strcpy(_usb_text, "USB");
-#endif
-  if (bluetooth_interface.isConnected()) {
-    strcpy(_ble_text, "BLE on");
-  } else if (_ble_pin != 0) {
-    snprintf(_ble_text, sizeof(_ble_text), "BLE PIN %06d", (int)_ble_pin);
-  } else {
-    strcpy(_ble_text, "BLE ready");
-  }
-}
-
-// One marquee drives every line, sized to the widest: all long lines start, move and jump back
-// together; a shorter one stops at its own end and waits. Lines that fit stay left-aligned.
-int UITask::scrollX(int textW) {
-  int over = textW - _display->width();
-  if (over <= 0) return 0;
-  return -(_scroller.offset < over ? _scroller.offset : over);
-}
-#endif
-
+#ifndef UI_PAGES   // the paged UI (UIPages.cpp) has its own renderScreen() and loop()
 void UITask::renderScreen() {
   if (_display == NULL) return;
 
@@ -128,29 +105,6 @@ void UITask::renderScreen() {
     _display->drawTextCentered(w / 2, 34, "Companion");
     return;
   }
-
-#ifdef UI_LINK_LINES
-  // 8 px rows for the links, a 16 px row for the name so its emoji draw full size
-  _display->setCursor(scrollX(_display->getTextWidth(_usb_text)), 0);
-  _display->print(_usb_text);
-  _display->setCursor(scrollX(_display->getTextWidth(_ble_text)), 8);
-  _display->print(_ble_text);
-  _display->setCursor(scrollX(_display->getTextWidth(_status_text)), 16);
-  _display->print(_status_text);
-  const char* name = _node_prefs->node_name;
-  drawEmojiText(_display, scrollX(drawEmojiText(_display, 0, 24, name, false)), 24, name);
-  // Last line: frequency on the left, unread count on the right
-  sprintf(tmp, "%.3f", _node_prefs->freq);
-  _display->setCursor(0, 40);
-  _display->print(tmp);
-  if (_msgcount > 0) {
-    if (_msgcount > 99) strcpy(tmp, "99+");
-    else sprintf(tmp, "%d", _msgcount);
-    _display->setCursor(w - _display->getTextWidth(tmp), 40);
-    _display->print(tmp);
-  }
-  return;
-#endif
 
   // Line 1: status (y=0)
 #ifdef BLE_PIN_CODE
@@ -211,18 +165,6 @@ void UITask::loop() {
   }
 
   if (_display->isOn()) {
-#ifdef UI_LINK_LINES
-    updateWifiStatus();
-    updateLinkStatus();
-    // One shared marquee, sized to the widest line
-    int widest = drawEmojiText(_display, 0, 24, _node_prefs->node_name, false);
-    const char* lines[] = { _usb_text, _ble_text, _status_text };
-    for (const char* t : lines) {
-      int tw = _display->getTextWidth(t);
-      if (tw > widest) widest = tw;
-    }
-    bool scrolling = _scroller.update(widest, _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
-#else
     // The built-in font has no emoji/UTF-8 glyphs: map them to block characters
     _display->translateUTF8ToBlocks(_disp_name, _node_prefs->node_name, sizeof(_disp_name));
 
@@ -233,7 +175,6 @@ void UITask::loop() {
     updateWifiStatus();
     scrolling |= _status_scroller.update(_display->getTextWidth(_status_text),
                                          _display->width(), millis(), SCROLL_SPEED_MS, SCROLL_PAUSE_MS);
-#endif
 #endif
 
     if (millis() >= _next_refresh) {
@@ -248,3 +189,4 @@ void UITask::loop() {
     }
   }
 }
+#endif

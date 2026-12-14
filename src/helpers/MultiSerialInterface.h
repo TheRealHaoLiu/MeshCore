@@ -22,6 +22,7 @@ private:
   struct RegisteredInterface {
     InterfaceType type = InterfaceType::NONE;
     BaseSerialInterface* instance = nullptr;
+    bool blocked = false;   // switched off by the user: enable() leaves it off
   };
 
   bool _enabled = false;
@@ -65,6 +66,28 @@ public:
     return false;
   }
 
+  // Switch one kind of interface on or off (e.g. from an on-device UI). An interface switched
+  // off here stays off through enable(), until it is switched on again.
+  void setInterfaceEnabled(InterfaceType type, bool on) {
+    for(auto& iface : _interfaces){
+      if(iface.instance && iface.type == type){
+        iface.blocked = !on;
+        if(_enabled){
+          if(on) iface.instance->enable(); else iface.instance->disable();
+        }
+      }
+    }
+  }
+
+  bool isInterfaceEnabled(InterfaceType type) const {
+    for(auto& iface : _interfaces){
+      if(iface.instance && iface.type == type){
+        return !iface.blocked && iface.instance->isEnabled();
+      }
+    }
+    return false;
+  }
+
   void enableBluetooth() {
     for(auto iface : _interfaces){
       if(iface.instance && iface.type == InterfaceType::Bluetooth){
@@ -94,7 +117,7 @@ public:
   void enable() override {
     _enabled = true;
     for(auto iface : _interfaces){
-      if(iface.instance){
+      if(iface.instance && !iface.blocked){
         iface.instance->enable();
       }
     }

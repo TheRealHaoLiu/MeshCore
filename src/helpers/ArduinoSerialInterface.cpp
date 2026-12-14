@@ -6,6 +6,9 @@
 #define RECV_STATE_LEN2_FOUND  3
 
 void ArduinoSerialInterface::enable() { 
+  if (!_isEnabled && _serial) {
+    while (_serial->available()) _serial->read();   // drop what arrived while switched off
+  }
   _isEnabled = true;
   _state = RECV_STATE_IDLE;
 }

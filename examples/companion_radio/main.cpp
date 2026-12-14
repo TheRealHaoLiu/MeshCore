@@ -314,6 +314,9 @@ void setup() {
   interface_manager.addInterface(InterfaceType::HardwareSerial, &hardware_serial_interface);
 #endif
 
+  // links switched off from the on-device UI stay off across reboots
+  if (!the_mesh.getNodePrefs()->ble_enabled) interface_manager.setInterfaceEnabled(InterfaceType::Bluetooth, false);
+  if (!the_mesh.getNodePrefs()->usb_enabled) interface_manager.setInterfaceEnabled(InterfaceType::USB, false);
   the_mesh.startInterface(interface_manager);
   sensors.begin();
 
